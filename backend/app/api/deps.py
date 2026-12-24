@@ -95,7 +95,7 @@ def get_current_user(
         user_id,
     )
 
-    if user is None:
+    if user is None or not getattr(user, "is_active", True):
         raise _unauthorized()
 
     return user

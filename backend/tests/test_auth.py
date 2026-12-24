@@ -51,6 +51,9 @@ def fake_user(username="zhangsan"):
         username=username,
         display_name="张三",
         role_id=6,
+        role=SimpleNamespace(
+                    code="USER",
+                ),
         created_at=now,
         updated_at=now,
         password_hash="must-not-leak",
@@ -96,7 +99,7 @@ def test_register_success_returns_201_and_safe_user_fields(
     assert body["username"] == "zhangsan"
     assert body["display_name"] == "张三"
     assert body["role_id"] == 6
-
+    assert body["role_code"] == "USER"
     assert "password" not in body
     assert "password_hash" not in body
 

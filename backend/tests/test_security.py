@@ -78,9 +78,9 @@ def test_tampered_token():
 
     token = create_access_token(5)
 
-    tampered_token = (
-        token[:-1]
-        + ("a" if token[-1] != "a" else "b")
-    )
+    # Change a full signature group, not the partial final base64url group.
+    header, payload, signature = token.split(".")
+    first = "a" if signature[0] != "a" else "b"
+    tampered_token = ".".join((header, payload, first + signature[1:]))
 
     assert decode_access_token(tampered_token) is None

@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from app.models.category import Category
     from app.models.ticket_comment import TicketComment
     from app.models.ticket_history import TicketHistory
+    from app.models.ticket_satisfaction import TicketSatisfaction
     from app.models.user import User
 
 
@@ -216,4 +217,8 @@ class Ticket(Base):
     attachments: Mapped[list["TicketAttachment"]] = relationship(
         back_populates="ticket",
         order_by="TicketAttachment.created_at, TicketAttachment.id",
+    )
+    satisfaction: Mapped["TicketSatisfaction | None"] = relationship(
+        back_populates="ticket",
+        uselist=False,
     )

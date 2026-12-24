@@ -23,8 +23,19 @@ def test_all_models_are_registered():
         "categories",
         "tickets",
         "ticket_comments",
+        "ticket_staff_notes",
         "ticket_histories",
         "ticket_attachments",
+        "sla_policies",
+        "notifications",
+        "email_outbox",
+        "audit_logs",
+        "ticket_satisfactions",
+        "knowledge_articles",
+        "knowledge_sources",
+        "ai_guidance_proposals",
+        "automation_rules",
+        "ai_usage_records",
     }
 
     assert set(Base.metadata.tables.keys()) == expected

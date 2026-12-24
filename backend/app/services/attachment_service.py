@@ -321,11 +321,11 @@ def _cleanup_stored_file(
                 storage_key,
             )
 
-    except Exception:
+    except Exception as exc:
 
-        logger.exception(
-            "Failed to clean up attachment file: %s",
-            storage_key,
+        logger.error(
+            "Failed to clean up attachment file (%s)",
+            type(exc).__name__,
         )
 
 

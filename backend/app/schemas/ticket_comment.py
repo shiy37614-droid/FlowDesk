@@ -7,7 +7,12 @@ from pydantic import (
     Field,
     field_validator,
 )
-
+from pydantic import (
+    AliasPath,
+    BaseModel,
+    ConfigDict,
+    Field,
+)
 
 # ============================================
 # 1. 创建评论请求 Schema
@@ -50,6 +55,23 @@ class TicketCommentRead(BaseModel):
     id: int
     ticket_id: int
     user_id: int
+
+    # 评论作者昵称
+    user_display_name: str = Field(
+        validation_alias=AliasPath(
+            "user",
+            "display_name",
+        )
+    )
+
+    # 评论作者登录账号
+    username: str = Field(
+        validation_alias=AliasPath(
+            "user",
+            "username",
+        )
+    )
+
     content: str
     created_at: datetime
 

@@ -55,10 +55,17 @@ def fake_user():
         username="zhangsan",
         display_name="张三",
         role_id=6,
+
+        # 模拟 User 和 Role 之间的 ORM Relationship
+        role=SimpleNamespace(
+            code="USER",
+        ),
+
         created_at=now,
         updated_at=now,
         password_hash="must-not-leak",
     )
+
 
 
 def bearer(token="signed-token"):

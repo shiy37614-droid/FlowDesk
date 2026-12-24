@@ -1,13 +1,13 @@
 # FlowDesk 数据库设计文档
 
-版本：v1.4（同步附件模块与当前后端实现）\
-依据：PRD v1.3\
+版本：v1.9（V1.0 候选封存）\
+依据：PRD v1.8\
 技术基线：MySQL 8.0（建议 8.0.16+；当前开发环境曾在 MySQL 8.4.13 验证）、SQLAlchemy 2.x、Alembic，数据库 `flowdesk`
-修订日期：2026-11-25
+修订日期：2026-12-24
 
 ## 1. 数据库设计说明
 
-采用 InnoDB、`utf8mb4`、`utf8mb4_0900_ai_ci`（MySQL 8 专用排序规则），当前业务模型包含七张核心业务表：`roles`、`users`、`categories`、`tickets`、`ticket_comments`、`ticket_histories` 和 `ticket_attachments`。Alembic 自身的版本元数据表不计入业务表数量。
+采用 InnoDB、`utf8mb4`、`utf8mb4_0900_ai_ci`（MySQL 8 专用排序规则），当前业务模型包含 18 张业务表，其中七张核心业务表：`roles`、`users`、`categories`、`tickets`、`ticket_comments`、`ticket_histories` 和 `ticket_attachments`。另有 11 张扩展业务表及 Alembic 版本表，备份演练共 19 张表。完整 ORM 以 `backend/app/models` 和 `scripts.check_schema` 为准。
 
 原六张核心表以 2026-11-20 从现有 `flowdesk` 数据库导出的结构快照为基线；附件表由后续 Alembic migration 引入。表名和字段名采用 snake_case。所有主键均为 `BIGINT UNSIGNED AUTO_INCREMENT`，对应外键整数统一使用 `BIGINT UNSIGNED`，不得混用有符号类型。时间字段统一为秒精度 `DATETIME`，不使用微秒精度版本。`updated_at` 使用 `DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`。
 
@@ -84,8 +84,13 @@ MySQL `DATETIME` 本身不携带时区信息，本文约定所有业务时间按
 | ASSIGNED | IN_PROGRESS | 当前负责人 AGENT 或 ADMIN |
 | IN_PROGRESS | RESOLVED | 当前负责人 AGENT 或 ADMIN |
 | RESOLVED | CLOSED | 工单创建人 USER 或 ADMIN |
+| RESOLVED | IN_PROGRESS | 工单创建人 USER 或 ADMIN（重新打开） |
 
-当前 MVP 不支持 `RESOLVED → IN_PROGRESS` 或 `CLOSED` 重新打开。`OPEN` 必须无负责人，其余状态必须有负责人。负责人必须具有 AGENT 角色，由服务端校验。
+`USER` 仅能操作自己创建的工单；因此只有工单创建人可以关闭或重新打开该工单。`ADMIN` 可以对任意有效工单执行表中允许的状态流转。`AGENT` 只能对分配给自己的工单执行 `ASSIGNED → IN_PROGRESS` 和 `IN_PROGRESS → RESOLVED`，不能发起重新打开。
+
+重新打开时只将 `status` 从 `RESOLVED` 改为 `IN_PROGRESS`，保留原 `assignee_id`，不自动重新分配。`CLOSED` 为终态，不允许重新打开。`OPEN` 必须无负责人，其余状态必须有负责人。负责人必须具有 AGENT 角色，由服务端校验。
+
+该规则不要求增加数据库字段或修改现有 `CHECK` 约束：重新打开后的状态仍为 `IN_PROGRESS`，并继续保留非空的 `assignee_id`。角色身份、创建人归属和状态流转合法性仍由 FastAPI 服务端在行锁事务内校验。
 
 MySQL 8.0.16+ 使用 `CHECK` 校验状态、优先级枚举，以及状态与负责人组合：
 
@@ -166,13 +171,14 @@ CHECK 只能保证持久状态合法，不能保证“谁能转到哪个状态�
 | --- | --- | --- |
 | CREATE | ticket | 创建工单；`new_value` 保存工单摘要对象。 |
 | UPDATE | title、description、priority、category_id | 重要字段发生变化时逐字段记录。 |
-| ASSIGN | assignee_id、status | 首次分配时分别写入负责人和状态两条记录。 |
-| STATUS_CHANGE | status | 独立状态流转。 |
+| URGE | urge_reason | new_value 为去除首尾空白的原因，old_value 为空。 |
+| ASSIGN | assignee_id、status | 首次分配写两条记录，转派仅写一条 assignee_id 变化。 |
+| STATUS_CHANGE | status | 独立状态流转，包括 `RESOLVED → CLOSED` 和重新打开 `RESOLVED → IN_PROGRESS`。 |
 | TICKET_DELETED | deleted_at | 逻辑删除目标事件类型；须核对删除服务的实际实现后再标记为已验收。 |
 
 创建工单时，当前代码会写入一条 `CREATE` 记录，`field_name` 为 `ticket`，`old_value` 为空，`new_value` 为摘要对象，至少包含 `ticket_no`、`title`、`priority`、`status`、`category_id`。
 
-普通字段更新时，当前代码使用 `UPDATE`，每个实际变化字段单独一条记录；没有变化的字段不记录。首次分配时使用两条 `ASSIGN` 记录，分别记录 `assignee_id` 和 `status`。单独状态流转使用 `STATUS_CHANGE`。
+普通字段更新时，当前代码使用 `UPDATE`，每个实际变化字段单独一条记录；没有变化的字段不记录。首次分配时使用两条 `ASSIGN` 记录，分别记录 `assignee_id` 和 `status`。转派沿用 `ASSIGN` 与 `assignee_id`，old_value 和 new_value 均为处理人数字 ID。这样既能区分首次分配的空旧值，也能沿用按处理人与工单去重的绩效统计。单独状态流转使用 `STATUS_CHANGE`。重新打开必须写入一条 `STATUS_CHANGE` 记录，`field_name=status`、`old_value=RESOLVED`、`new_value=IN_PROGRESS`；不创建新的 action type。
 
 `TICKET_DELETED` 是本设计要求的逻辑删除事件类型，但本次可见的服务代码摘录未包含工单删除服务，因此不能仅凭文档认定该事件已经实现；应检查实际删除服务和测试后确认。
 
@@ -217,7 +223,7 @@ CHECK 只能保证持久状态合法，不能保证“谁能转到哪个状态�
 
 ### 9.1 文件系统存储
 
-- 文件本体存放于 `backend/storage/attachments/`，不存入 MySQL。
+- 文件本体默认存放于 `backend/storage/attachments/`，不存入 MySQL；部署可通过 ATTACHMENT_STORAGE_DIR 设置独立的附件目录。
 - `storage_key` 由 `uuid4().hex` 生成，为 32 位小写十六进制字符串。
 - 服务器根据经过格式校验的 `storage_key` 拼接文件路径，不接受客户端提供的物理路径。
 - 上传时先写入同目录临时文件 `.storage_key.tmp`，完整写入后通过 `os.replace` 移动为正式文件。
@@ -355,7 +361,9 @@ erDiagram
 - 工单创建与 CREATE 历史在同一事务提交。
 - 工单基本字段更新与对应 UPDATE 历史在同一事务提交。
 - 首次分配的负责人、状态更新与两条 ASSIGN 历史在同一事务提交。
-- 状态流转与 STATUS_CHANGE 历史在同一事务提交。
+- 催办锁定有效工单及其 URGE 历史，按 UTC 秒精度判断 30 分钟间隔。ticket_histories、notifications 和 audit_logs 一次提交。站内通知事件键为 `ticket:{工单ID}:urge:{历史ID}`。列表按本页工单聚合历史次数和最近时间，不新增字段。
+- 转派需锁定有效工单，核对原负责人和状态，并以共享锁核验目标用户及角色。修改 tickets.assignee_id 后写入 ticket_histories、notifications 和 audit_logs，同一事务提交，无需新增字段。通知事件键包含历史 ID，允许同一工单多次交接给同一处理人。审计的 details 记录原负责人、新负责人、原状态、原因和历史 ID。
+- 状态流转（包括 `RESOLVED → IN_PROGRESS` 重新打开）与 STATUS_CHANGE 历史在同一事务提交；提交失败时工单状态与历史整体回滚。
 - 工单逻辑删除与删除历史应在同一事务提交（待核对实际删除服务）。
 - 附件上传涉及文件系统和数据库，采用“先写临时文件、原子移动、再提交元数据；数据库失败时清理文件”的补偿策略。
 - 附件删除采用“先提交数据库逻辑删除、再清理磁盘文件”的分阶段策略；文件系统操作不属于数据库事务。
@@ -396,6 +404,8 @@ erDiagram
 - [ ] 工单编号命名锁、锁超时、唯一索引和每日 99999 上限符合当前实现。
 - [ ] 并发创建工单时编号唯一；已删除编号不复用。
 - [ ] CREATE、UPDATE、ASSIGN、STATUS_CHANGE 历史记录字段和值符合约定。
+- [ ] 工单创建人 USER 和 ADMIN 可以将有效的 RESOLVED 工单重新打开为 IN_PROGRESS；非创建人 USER 和 AGENT 被拒绝；CLOSED 不可重新打开。
+- [ ] 重新打开保留原 assignee_id，并生成 old_value=RESOLVED、new_value=IN_PROGRESS 的 STATUS_CHANGE 历史；状态与历史在同一事务提交或回滚。
 - [ ] 多字段修改逐字段记录，无变化字段不记录。
 - [ ] JSON 类型及 SQL NULL/JSON null 约定正确。
 - [ ] 事务失败时工单与历史一并回滚。
@@ -406,13 +416,17 @@ erDiagram
 - [ ] 数据库逻辑删除与磁盘文件清理失败场景均有测试或可观测日志。
 - [ ] UTC 数据库存储、连接会话时区和 API `Z` 输出一致。
 
-### 14.2 当前已知开发状态
+### 14.2 状态流转专项测试要求
+
+状态流转专项测试清单见 `docs/status-transition-test-plan.md`。至少应覆盖：创建人 USER 重新打开成功、ADMIN 重新打开成功、非创建人 USER 被拒绝、AGENT 被拒绝、CLOSED 不可重新打开、逻辑删除工单不可流转，以及提交失败时状态和历史整体回滚。单元测试之外，还应在真实 MySQL 测试库验证 `SELECT ... FOR UPDATE` 下的并发状态竞争。
+
+### 14.3 当前已知开发状态
 
 截至 2026-11-25 的开发记录：
 
 - 六张基础表的结构快照 `database/schema.sql` 和初始化脚本 `database/seed.sql` 已生成。
 - 附件表通过 Alembic migration 引入；附件上传、列表、下载、删除接口已在 OpenAPI 中注册。
-- 附件存储使用本地文件系统，存储目录为 `backend/storage/attachments/`。
+- 附件存储使用本地文件系统，默认目录为 `backend/storage/attachments/`；可通过 ATTACHMENT_STORAGE_DIR 配置。
 - 本地自动化测试记录为 `147 passed`，另有一条 Starlette/httpx 弃用警告；该记录不等同于生产部署验收。
 
 仍需明确核对：
@@ -420,7 +434,7 @@ erDiagram
 1. `ticket_attachments` 实际字段类型、索引和约束名称，以迁移文件和 `SHOW CREATE TABLE` 为准。
 2. 工单逻辑删除服务是否已实现，以及删除历史实际使用的 `action_type`。
 3. API 时间序列化是否已补充 `Z`；目前观察到的响应样例未带 `Z`。
-4. 生产环境的数据库备份、附件目录备份、恢复演练和文件清理巡检。
+4. 生产环境的数据库备份、附件目录备份、恢复演练和文件清理巡检。详见 [L06 数据库与附件备份恢复](FlowDesk-L06.md)。备份须停止所有业务写入，归档工单下仍有效的附件也必须保留；已删除附件文件可不存在，孤儿文件仅报告不自动删除。
 
 ## 15. 修订记录
 
@@ -431,5 +445,18 @@ erDiagram
 | v1.2 | 将主外键、时间精度及字段长度与现有 MySQL 对齐；同步 PRD；明确 JWT、UTC、编号方案、CHECK 和建表顺序。 |
 | v1.3 | 同步六张基础表已创建的实际进度；补充 schema.sql、seed.sql、独立测试库及初始化验收结果。 |
 | v1.4 | 增加 ticket_attachments 表和本地文件存储设计；同步附件接口、权限、类型和大小限制；修正操作历史 action_type；按当前代码明确工单编号命名锁与每日五位上限；标注 UTC API 格式和工单删除审计的待核对项。 |
+| v1.5 | 同步 PRD v1.4，正式支持 `RESOLVED → IN_PROGRESS` 重新打开；明确 USER 创建人和 ADMIN 的权限、AGENT 禁止发起、保留原负责人及 CLOSED 终态；补充 STATUS_CHANGE 历史、事务要求和专项测试清单。 |
+| v1.6 | 同步 PRD v1.5 的转派规则。沿用现有业务表，无结构迁移。 |
+| v1.7 | 同步 PRD v1.6，增加 URGE 历史与催办事务，保留 SLA 事件键。 |
+| v1.8 | 增加 ticket_staff_notes，记录内部备注和手动调级原因。 |
 
-同步状态：本文件 v1.4 以 PRD v1.3 为依据，纳入七张业务表的当前设计。六张基础表由 schema.sql 快照描述，附件表由 Alembic migration 描述。文档中已明确区分已观察到的实现与仍需检查的实现要求，不将未核实事项标记为已完成。
+本文重点记录七张核心业务表。内部协作表由 backend/scripts/install_staff_notes.py 建立。其余业务表按根目录 README 和 backend/sql 中的增量脚本建立。转派依赖 notifications 与 audit_logs。
+
+### 内部协作表 ticket_staff_notes
+
+第 18 张业务表。id 为自增主键，ticket_id、author_id 分别引用 tickets、users，content 为内部正文。old_priority 与 new_priority 在调级时记录前后等级，普通备注均为空。created_at 使用 UTC。复合索引 (ticket_id, id) 支持按工单倒序游标分页。无公开评论或 AI 知识引用关系。部署与事务说明见[内部协作](ticket-staff.md)。
+
+
+## V1.0 封存补记
+
+本轮未修改任何表结构。L08-09 真实恢复 19 表、468 行、3 附件，脚本校验通过；独立 SHA256 等收尾仍待确认。数据库 UTC 基线已验证，但 API 全字段 UTC 序列化未统一，见 [遗留风险](known-issues.md)。早期六/七表及验收数字保留为历史记录。

@@ -1,0 +1,5 @@
+# Optional HTTPS reverse proxy. Replace the example DNS name with your own.
+# Keep the backend on loopback; never expose MySQL or Uvicorn directly.
+flowdesk.example.com {
+    reverse_proxy 127.0.0.1:8080
+}

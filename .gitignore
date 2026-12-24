@@ -44,6 +44,7 @@ pnpm-debug.log*
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 
 # ============================================
@@ -79,3 +80,15 @@ Desktop.ini
 # ============================================
 
 /backend/storage/attachments/
+
+# Local historical patches / editor scratch / release data
+/FlowDesk-L*.patch
+/e-design.mdwq
+*.tsbuildinfo
+*.local
+/backups/
+/restore/
+/logs/
+*.pem
+*.key
+*.pfx

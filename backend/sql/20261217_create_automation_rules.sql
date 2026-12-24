@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS automation_rules (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name VARCHAR(120) NOT NULL,
+  description VARCHAR(300) NULL,
+  trigger_event VARCHAR(32) NOT NULL DEFAULT 'TICKET_CREATED',
+  conditions JSON NOT NULL,
+  action_type VARCHAR(32) NOT NULL,
+  action_value VARCHAR(32) NULL,
+  priority INT NOT NULL DEFAULT 100,
+  is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_by BIGINT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_automation_enabled_priority (is_enabled, priority, id),
+  CONSTRAINT fk_automation_rules_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT chk_automation_trigger CHECK (trigger_event = 'TICKET_CREATED'),
+  CONSTRAINT chk_automation_action CHECK (action_type IN ('SET_PRIORITY', 'NOTIFY_ADMIN')),
+  CONSTRAINT chk_automation_priority CHECK (priority BETWEEN 1 AND 1000)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -54,6 +54,10 @@ class FakeDB:
 
         return None
 
+    def scalars(self, statement):
+        # No notification recipients or active rules in the base fixture.
+        return SimpleNamespace(all=lambda: [])
+
     def scalar(self, statement):
         return self.latest_ticket_no
 
@@ -428,3 +432,20 @@ def test_named_lock_timeout_closes_connection():
     assert connection.closed
 
     assert len(connection.calls) == 1
+
+
+def test_creation_rules_only_run_once(monkeypatch):
+    from app.services import automation_service
+    monkeypatch.setattr(service, "_ticket_number_lock", lambda *args: nullcontext())
+    calls = []
+
+    def apply_rules(db, ticket):
+        calls.append(ticket.id)
+        return [1]
+
+    monkeypatch.setattr(automation_service, "apply_creation_rules", apply_rules)
+    db = FakeDB()
+    ticket = service.create_ticket(db, ticket_data(), SimpleNamespace(id=5))
+    assert calls == [ticket.id]
+    assert db.flushes == 3
+    assert db.commits == 1

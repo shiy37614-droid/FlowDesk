@@ -105,6 +105,11 @@ def test_user_read_from_attributes():
         username="zhangsan",
         display_name="张三",
         role_id=3,
+
+        role=SimpleNamespace(
+            code="USER",
+        ),
+
         created_at=now,
         updated_at=now,
         password_hash="secret_hash",
@@ -119,3 +124,4 @@ def test_user_read_from_attributes():
 
     # 响应中绝不能出现密码哈希
     assert "password_hash" not in result.model_dump()
+    assert result.role_code == "USER"

@@ -721,23 +721,15 @@ def test_user_cannot_update_assigned_ticket(db):
 
 
 # ============================================
-# 20. AGENT 可以修改分配给自己的工单
+# 20. AGENT 不允许手动修改分配给自己的工单
 # ============================================
 
-def test_agent_can_update_assigned_ticket(db):
+def test_agent_cannot_manually_update_assigned_ticket(db):
 
     agent = db.get(User, 2)
-
-    ticket = update_ticket(
-        db,
-        TicketUpdate(
-            title="处理人员更新标题"
-        ),
-        agent,
-        2,
-    )
-
-    assert ticket.title == "处理人员更新标题"
+    with pytest.raises(UnsupportedTicketRoleError):
+        update_ticket(db, TicketUpdate(title="处理人员更新标题"), agent, 2)
+    assert db.get(Ticket, 2).title == "用户乙的已分配工单"
 
 
 # ============================================
@@ -748,7 +740,7 @@ def test_agent_cannot_update_unassigned_ticket(db):
 
     agent = db.get(User, 2)
 
-    with pytest.raises(TicketNotFoundError):
+    with pytest.raises(UnsupportedTicketRoleError):
 
         update_ticket(
             db,

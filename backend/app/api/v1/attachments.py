@@ -8,6 +8,7 @@ from fastapi import (
     HTTPException,
     Path,
     Query,
+    Request,
     UploadFile,
     status,
 )
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
+from app.services.audit_log_service import record_audit_event
 from app.models.user import User
 
 from app.schemas.ticket_attachment import (
@@ -87,17 +89,24 @@ async def create_ticket_attachment_endpoint(
         User,
         Depends(get_current_user),
     ],
+    request: Request,
 
 ) -> TicketAttachmentRead:
 
     try:
 
-        return await create_ticket_attachment(
+        attachment = await create_ticket_attachment(
             db=db,
             ticket_id=ticket_id,
             upload_file=upload_file,
             current_user=current_user,
         )
+        record_audit_event(
+            db, actor=current_user, action="attachment.uploaded", resource_type="attachment",
+            resource_id=attachment.id, description="上传工单附件",
+            details={"ticket_id": ticket_id}, request=request,
+        )
+        return attachment
 
     except AttachmentTicketNotFoundError as exc:
 
@@ -263,6 +272,7 @@ def delete_ticket_attachment_endpoint(
         User,
         Depends(get_current_user),
     ],
+    request: Request,
 
 ) -> None:
 
@@ -272,6 +282,10 @@ def delete_ticket_attachment_endpoint(
             db=db,
             attachment_id=attachment_id,
             current_user=current_user,
+        )
+        record_audit_event(
+            db, actor=current_user, action="attachment.deleted", resource_type="attachment",
+            resource_id=attachment_id, description="删除工单附件", request=request,
         )
 
     except AttachmentNotFoundError as exc:

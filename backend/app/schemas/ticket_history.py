@@ -2,12 +2,18 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import (
+    AliasPath,
+    BaseModel,
+    ConfigDict,
+    Field,
+)
 
 
 # ============================================
 # 1. 工单历史记录响应 Schema
 # ============================================
+
 
 class TicketHistoryRead(BaseModel):
 
@@ -16,20 +22,33 @@ class TicketHistoryRead(BaseModel):
     )
 
     id: int
-
     ticket_id: int
-
     operator_id: int
 
-    action_type: str
+    # 操作人昵称
+    operator_display_name: str = Field(
+        validation_alias=AliasPath(
+            "operator",
+            "display_name",
+        )
+    )
 
+    # 操作人登录账号
+    operator_username: str = Field(
+        validation_alias=AliasPath(
+            "operator",
+            "username",
+        )
+    )
+
+    action_type: str
     field_name: str
 
     old_value: Any | None = None
-
     new_value: Any | None = None
 
     created_at: datetime
+
 
 
 # ============================================

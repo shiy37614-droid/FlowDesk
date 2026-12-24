@@ -32,9 +32,24 @@ engine = create_engine(
     DATABASE_URL,
     pool_pre_ping=True,
     echo=False,
+    hide_parameters=True,
     connect_args={
         "init_command": "SET time_zone = '+00:00'",
+        "connect_timeout": 5,
     },
+)
+
+
+# 编号命名锁使用单独且有界的连接池。鉴权已占用业务连接，
+# 若再从同一池申请锁连接，高并发时会互相等待直到连接池超时。
+ticket_number_lock_engine = create_engine(
+    DATABASE_URL,
+    pool_pre_ping=True,
+    hide_parameters=True,
+    pool_size=2,
+    max_overflow=0,
+    pool_timeout=10,
+    connect_args={"init_command": "SET time_zone = '+00:00'", "connect_timeout": 5},
 )
 
 

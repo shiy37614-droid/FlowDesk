@@ -1,7 +1,7 @@
-
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     ForeignKey,
     Index,
@@ -31,9 +31,18 @@ class User(Base):
             "username",
             name="uk_users_username",
         ),
+        UniqueConstraint(
+            "email",
+            name="uk_users_email",
+        ),
 
         Index(
             "idx_users_role_id",
+            "role_id",
+        ),
+        Index(
+            "idx_users_is_active_role",
+            "is_active",
             "role_id",
         ),
 
@@ -75,6 +84,12 @@ class User(Base):
         comment="用户昵称",
     )
 
+    email: Mapped[str | None] = mapped_column(
+        String(254),
+        nullable=True,
+        comment="通知邮箱",
+    )
+
     # ========================================
     # 3. Foreign Key
     # ========================================
@@ -94,7 +109,18 @@ class User(Base):
     )
 
     # ========================================
-    # 4. Timestamps
+    # 4. Account Status
+    # ========================================
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("1"),
+        comment="账号是否启用",
+    )
+
+    # ========================================
+    # 5. Timestamps
     # ========================================
 
     created_at: Mapped[datetime] = mapped_column(

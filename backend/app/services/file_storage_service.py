@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from fastapi import UploadFile
 
-from app.core.config import BACKEND_DIR
+from app.core.config import BACKEND_DIR, settings
 
 
 # ============================================
@@ -18,9 +18,11 @@ from app.core.config import BACKEND_DIR
 # ============================================
 
 # 文件实际保存目录
-STORAGE_DIR = (
-    BACKEND_DIR / "storage" / "attachments"
-)
+DEFAULT_STORAGE_DIR = BACKEND_DIR / "storage" / "attachments"
+STORAGE_DIR = settings.attachment_storage_dir or DEFAULT_STORAGE_DIR
+if not STORAGE_DIR.is_absolute():
+    STORAGE_DIR = BACKEND_DIR / STORAGE_DIR
+STORAGE_DIR = STORAGE_DIR.resolve()
 
 # 单个附件最大 10MB
 MAX_FILE_SIZE = 10 * 1024 * 1024
@@ -344,49 +346,9 @@ def stored_file_exists(
     ).is_file()
 
 
-# ============================================
-# 9. 获取已存在的附件文件路径
-# ============================================
-
-def get_stored_file_path(
-    storage_key: str,
-) -> Path:
-    """
-    获取服务器上已经存在的附件文件路径。
-
-    1. 验证 storage_key 格式。
-    2. 检查文件是否存在。
-    3. 验证文件仍然位于附件存储目录中。
-    4. 防止通过符号链接访问存储目录以外的文件。
-    """
-
-    path = _get_storage_path(
-        storage_key
-    )
-
-    # 文件必须真实存在
-    resolved_path = path.resolve(
-        strict=True
-    )
-
-    # 获取附件存储目录的真实路径
-    storage_root = STORAGE_DIR.resolve()
-
-    # 防止路径逃逸
-    if (
-        resolved_path.parent != storage_root
-        or not resolved_path.is_file()
-    ):
-
-        raise InvalidStorageKeyError(
-            "Invalid attachment storage path"
-        )
-
-    return resolved_path
-
 
 # ============================================
-# 9. 获取安全的文件路径
+# 9. 获取安全的附件文件路径
 # ============================================
 
 def get_stored_file_path(
@@ -395,38 +357,28 @@ def get_stored_file_path(
     """
     获取已经存在的附件文件路径。
 
-    1. 验证 storage_key。
+    1. 验证 storage_key 格式。
     2. 解析实际文件路径。
-    3. 确保文件位于附件存储目录内。
-    4. 确保文件真实存在。
+    3. 确保文件直接位于附件存储目录中。
+    4. 防止符号链接指向存储目录以外的位置。
+    5. 确保文件真实存在。
     """
 
     path = _get_storage_path(storage_key)
 
-    resolved_root = STORAGE_DIR.resolve(
-        strict=True
-    )
+    # 获取存储目录真实路径
+    storage_root = STORAGE_DIR.resolve()
 
-    resolved_path = path.resolve(
-        strict=True
-    )
+    # 解析文件真实路径
+    resolved_path = path.resolve(strict=True)
 
-    try:
-
-        resolved_path.relative_to(
-            resolved_root
-        )
-
-    except ValueError as exc:
-
+    # 确保文件直接位于附件存储目录
+    if (
+        resolved_path.parent != storage_root
+        or not resolved_path.is_file()
+    ):
         raise InvalidStorageKeyError(
-            "Invalid storage path"
-        ) from exc
-
-    if not resolved_path.is_file():
-
-        raise FileNotFoundError(
-            "Stored file not found"
+            "Invalid attachment storage path"
         )
 
     return resolved_path
